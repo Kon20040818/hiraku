@@ -12,11 +12,27 @@ export type ScanResult = {
   files: Record<string, Entry>;
 };
 
-export function findFiles(config: Config): string[] {
+/** 広すぎるパターンで、決めた時間内に探し終わらなかった */
+export class TooWideError extends Error {
+  constructor(pattern: string) {
+    super(`パターンが広すぎて、探すのに時間がかかりすぎます: ${pattern}`);
+  }
+}
+
+export function findFiles(config: Config, limitMs = Infinity): string[] {
+  const start = performance.now();
   const found = new Set<string>();
   for (const { pattern, exclude } of config.rules) {
+    const search = (glob: string, cwd: string) => globSync(glob, {
+      cwd,
+      // フォルダやファイルを見るたびに呼ばれるので、ここで時間切れを確かめる
+      exclude: () => {
+        if (performance.now() - start >= limitMs) throw new TooWideError(pattern);
+        return false;
+      },
+    });
     const { base, rest } = splitPattern(pattern);
-    const paths = rest === "" ? [resolve(base)] : globSync(rest, { cwd: base }).map((x) => resolve(base, x));
+    const paths = rest === "" ? [resolve(base)] : search(rest, base).map((x) => resolve(base, x));
     for (const path of paths) {
       if (!exclude.some((glob) => isExcluded(path, base, glob))) found.add(path);
     }
@@ -57,10 +73,12 @@ function showDots(path: string): string {
 }
 
 /** prev が null なら比べる相手がないので、何も変更ありとせず記録だけ作る */
-export async function scan(config: Config, prev: State | null): Promise<ScanResult> {
+export async function scan(
+  config: Config, prev: State | null, limitMs = Infinity,
+): Promise<ScanResult> {
   const files: Record<string, Entry> = {};
   const changed: string[] = [];
-  for (const path of findFiles(config)) {
+  for (const path of findFiles(config, limitMs)) {
     const before = prev?.files[path];
     const now = await readEntry(path, before);
     if (now === "missing") continue;

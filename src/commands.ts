@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { Opener } from "./open.ts";
-import { findFiles, scan } from "./scan.ts";
+import { findFiles, scan, TooWideError } from "./scan.ts";
 import {
   isPaused, loadConfig, loadState, saveConfig, saveState, withLock,
   type Config, type State,
@@ -14,7 +14,12 @@ export type Deps = {
   now: () => number;
   open: Opener;
   out: (line: string) => void;
+  /** ファイル探しを打ち切るまでの時間 */
+  scanLimitMs?: number;
 };
+
+/** 応答のたびに探すので、登録できるのはすぐ終わるものだけにする */
+const ADD_LIMIT_MS = 2000;
 
 const HELP = `hiraku - AIが作った成果物を、頼まれる前に開く
 
@@ -94,7 +99,8 @@ async function openLatest({ home, open, out }: Deps): Promise<void> {
   out(`▶ ${basename(latest[0])} を開きました`);
 }
 
-async function add(patterns: string[], exclude: string[], { home, cwd, out }: Deps): Promise<void> {
+async function add(patterns: string[], exclude: string[], deps: Deps): Promise<void> {
+  const { home, cwd, out, scanLimitMs = ADD_LIMIT_MS } = deps;
   if (patterns.length === 0) throw new UsageError("登録するパターンを指定してください");
   const before = loadConfig(home);
   const added: Config = {
@@ -103,6 +109,7 @@ async function add(patterns: string[], exclude: string[], { home, cwd, out }: De
       exclude: exclude.map((glob) => absoluteExclude(glob, cwd)),
     })),
   };
+  const count = findFiles(added, scanLimitMs).length;
   const config: Config = { rules: [...before.rules, ...added.rules] };
   const prev = loadState(home);
   const { files } = await scan(config, prev);
@@ -116,19 +123,23 @@ async function add(patterns: string[], exclude: string[], { home, cwd, out }: De
   }
   saveConfig(home, config);
   saveState(home, { files, pausedUntil: prev?.pausedUntil ?? null });
-  const count = findFiles(added).length;
   out(count > 0
     ? `登録しました。今あるファイル ${count}件は、次に変わったときに開きます`
     : "登録しました。今は合うファイルがありません。できたら開きます");
 }
 
-function list({ home, now, out }: Deps): void {
+function list({ home, now, out, scanLimitMs = ADD_LIMIT_MS }: Deps): void {
   const { rules } = loadConfig(home);
   if (rules.length === 0) out('登録がありません。hiraku add "<パターン>" で登録してください');
   rules.forEach((rule, index) => {
     out(`${index + 1}. ${rule.pattern}`);
     if (rule.exclude.length > 0) out(`   除外: ${rule.exclude.join(", ")}`);
-    for (const path of findFiles({ rules: [rule] })) out(`   - ${path}`);
+    try {
+      for (const path of findFiles({ rules: [rule] }, scanLimitMs)) out(`   - ${path}`);
+    } catch (error) {
+      if (!(error instanceof TooWideError)) throw error;
+      out(`   ⚠ 広すぎて確かめきれません。hiraku remove ${index + 1} で外してください`);
+    }
   });
   const state = loadState(home);
   if (state && isPaused(state, now())) {

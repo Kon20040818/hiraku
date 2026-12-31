@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Deps } from "./commands.ts";
-import { scan } from "./scan.ts";
+import { scan, TooWideError } from "./scan.ts";
 import { isPaused, loadConfig, loadState, saveState, withLock } from "./store.ts";
 
 /** これらが動いている間は、まだ成果物を書き換える可能性がある */
@@ -9,6 +9,9 @@ const WORKER_TYPES = new Set(["subagent", "workflow", "teammate"]);
 
 /** フックの制限時間を使い切らないよう、続けて試す数を抑える */
 const MAX_TRIES = 3;
+
+/** 応答を待たせすぎないよう、ファイル探しを打ち切る時間 */
+const SCAN_LIMIT_MS = 3000;
 
 const SESSION_NOTE = `hiraku is active: when you finish responding, build outputs that changed and are \
 registered with hiraku open automatically for the user. Do not open them yourself, \
@@ -22,6 +25,9 @@ export async function onStop(input: unknown, deps: Deps): Promise<{ systemMessag
     return message ? { systemMessage: message } : {};
   } catch (error) {
     logError(deps.home, error);
+    if (error instanceof TooWideError) {
+      return { systemMessage: `⚠ ${error.message}\nhiraku list で番号を確かめ、hiraku remove で外してください` };
+    }
     return {};
   }
 }
@@ -37,11 +43,13 @@ export function onSessionStart({ home, now }: Deps): string {
   }
 }
 
-async function openChanged({ home, now, open }: Deps): Promise<string | undefined> {
+async function openChanged(
+  { home, now, open, scanLimitMs = SCAN_LIMIT_MS }: Deps,
+): Promise<string | undefined> {
   const config = loadConfig(home);
   if (config.rules.length === 0) return undefined;
   const prev = loadState(home);
-  const { changed, files } = await scan(config, prev);
+  const { changed, files } = await scan(config, prev, scanLimitMs);
   const paused = prev !== null && isPaused(prev, now());
   const failed: string[] = [];
   let opened: string | undefined;

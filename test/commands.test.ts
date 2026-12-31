@@ -140,3 +140,19 @@ test("設定が壊れていれば、理由を出して失敗する", async (t) =
   assert.equal(await hiraku("add", "x/*"), 1);
   assert.match(text(), /config\.json/);
 });
+
+test("探すのに時間がかかりすぎるパターンは、登録を断る", async (t) => {
+  const { home, deps, text } = setup(t);
+  assert.equal(await run(["add", "**/*.html"], { ...deps, scanLimitMs: 0 }), 1);
+  assert.match(text(), /広すぎ/);
+  assert.deepEqual(loadConfig(home).rules, []);
+});
+
+test("広すぎる登録があっても、list で番号を確かめて外せる", async (t) => {
+  const { home, deps, hiraku, text } = setup(t);
+  await hiraku("add", "**/*.html");
+  assert.equal(await run(["list"], { ...deps, scanLimitMs: 0 }), 0);
+  assert.match(text(), /1\. .*\n.*広すぎ/);
+  assert.equal(await run(["remove", "1"], { ...deps, scanLimitMs: 0 }), 0);
+  assert.deepEqual(loadConfig(home).rules, []);
+});

@@ -169,3 +169,12 @@ test("コマンドとして呼ぶと、入力が壊れていても終了コー�
   assert.deepEqual(call("hook", "{}"), { status: 0, stdout: "" });
   assert.deepEqual(call("session-start", "{}"), { status: 0, stdout: onSessionStart(deps) });
 });
+
+test("登録が広すぎて確かめきれなければ、打ち切って理由を出す", async (t) => {
+  const { opened, deps, change, errors } = await setup(t);
+  change("A", 2000);
+  const { systemMessage } = await onStop({}, { ...deps, scanLimitMs: 0 });
+  assert.match(systemMessage ?? "", /⚠.*広すぎ.*hiraku remove/s);
+  assert.match(errors(), /広すぎ/);
+  assert.deepEqual(opened, []);
+});

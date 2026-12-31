@@ -13,11 +13,25 @@ import { createHash } from "node:crypto";
 import { createReadStream, existsSync, globSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, matchesGlob, parse, relative, resolve } from "node:path";
 var SEPARATOR = process.platform === "win32" ? /[\\/]/ : /\//;
-function findFiles(config) {
+var TooWideError = class extends Error {
+  constructor(pattern) {
+    super(`\u30D1\u30BF\u30FC\u30F3\u304C\u5E83\u3059\u304E\u3066\u3001\u63A2\u3059\u306E\u306B\u6642\u9593\u304C\u304B\u304B\u308A\u3059\u304E\u307E\u3059: ${pattern}`);
+  }
+};
+function findFiles(config, limitMs = Infinity) {
+  const start = performance.now();
   const found = /* @__PURE__ */ new Set();
   for (const { pattern, exclude } of config.rules) {
+    const search = (glob, cwd) => globSync(glob, {
+      cwd,
+      // フォルダやファイルを見るたびに呼ばれるので、ここで時間切れを確かめる
+      exclude: () => {
+        if (performance.now() - start >= limitMs) throw new TooWideError(pattern);
+        return false;
+      }
+    });
     const { base, rest } = splitPattern(pattern);
-    const paths = rest === "" ? [resolve(base)] : globSync(rest, { cwd: base }).map((x) => resolve(base, x));
+    const paths = rest === "" ? [resolve(base)] : search(rest, base).map((x) => resolve(base, x));
     for (const path of paths) {
       if (!exclude.some((glob) => isExcluded(path, base, glob))) found.add(path);
     }
@@ -47,10 +61,10 @@ function isExcluded(path, ruleBase, exclude) {
 function showDots(path) {
   return path.replace(/(^|[\\/])\./g, "$1");
 }
-async function scan(config, prev) {
+async function scan(config, prev, limitMs = Infinity) {
   const files = {};
   const changed = [];
-  for (const path of findFiles(config)) {
+  for (const path of findFiles(config, limitMs)) {
     const before = prev?.files[path];
     const now = await readEntry(path, before);
     if (now === "missing") continue;
@@ -180,6 +194,7 @@ function isState(value) {
 }
 
 // src/commands.ts
+var ADD_LIMIT_MS = 2e3;
 var HELP = `hiraku - AI\u304C\u4F5C\u3063\u305F\u6210\u679C\u7269\u3092\u3001\u983C\u307E\u308C\u308B\u524D\u306B\u958B\u304F
 
 \u4F7F\u3044\u65B9:
@@ -261,7 +276,8 @@ async function openLatest({ home, open, out }) {
   saveState(home, { files, pausedUntil: prev?.pausedUntil ?? null });
   out(`\u25B6 ${basename2(latest[0])} \u3092\u958B\u304D\u307E\u3057\u305F`);
 }
-async function add(patterns, exclude, { home, cwd, out }) {
+async function add(patterns, exclude, deps2) {
+  const { home, cwd, out, scanLimitMs = ADD_LIMIT_MS } = deps2;
   if (patterns.length === 0) throw new UsageError("\u767B\u9332\u3059\u308B\u30D1\u30BF\u30FC\u30F3\u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044");
   const before = loadConfig(home);
   const added = {
@@ -270,6 +286,7 @@ async function add(patterns, exclude, { home, cwd, out }) {
       exclude: exclude.map((glob) => absoluteExclude(glob, cwd))
     }))
   };
+  const count = findFiles(added, scanLimitMs).length;
   const config = { rules: [...before.rules, ...added.rules] };
   const prev = loadState(home);
   const { files } = await scan(config, prev);
@@ -282,16 +299,20 @@ async function add(patterns, exclude, { home, cwd, out }) {
   }
   saveConfig(home, config);
   saveState(home, { files, pausedUntil: prev?.pausedUntil ?? null });
-  const count = findFiles(added).length;
   out(count > 0 ? `\u767B\u9332\u3057\u307E\u3057\u305F\u3002\u4ECA\u3042\u308B\u30D5\u30A1\u30A4\u30EB ${count}\u4EF6\u306F\u3001\u6B21\u306B\u5909\u308F\u3063\u305F\u3068\u304D\u306B\u958B\u304D\u307E\u3059` : "\u767B\u9332\u3057\u307E\u3057\u305F\u3002\u4ECA\u306F\u5408\u3046\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u3067\u304D\u305F\u3089\u958B\u304D\u307E\u3059");
 }
-function list({ home, now, out }) {
+function list({ home, now, out, scanLimitMs = ADD_LIMIT_MS }) {
   const { rules } = loadConfig(home);
   if (rules.length === 0) out('\u767B\u9332\u304C\u3042\u308A\u307E\u305B\u3093\u3002hiraku add "<\u30D1\u30BF\u30FC\u30F3>" \u3067\u767B\u9332\u3057\u3066\u304F\u3060\u3055\u3044');
   rules.forEach((rule, index) => {
     out(`${index + 1}. ${rule.pattern}`);
     if (rule.exclude.length > 0) out(`   \u9664\u5916: ${rule.exclude.join(", ")}`);
-    for (const path of findFiles({ rules: [rule] })) out(`   - ${path}`);
+    try {
+      for (const path of findFiles({ rules: [rule] }, scanLimitMs)) out(`   - ${path}`);
+    } catch (error) {
+      if (!(error instanceof TooWideError)) throw error;
+      out(`   \u26A0 \u5E83\u3059\u304E\u3066\u78BA\u304B\u3081\u304D\u308C\u307E\u305B\u3093\u3002hiraku remove ${index + 1} \u3067\u5916\u3057\u3066\u304F\u3060\u3055\u3044`);
+    }
   });
   const state = loadState(home);
   if (state && isPaused(state, now())) {
@@ -339,6 +360,7 @@ import { appendFileSync, mkdirSync as mkdirSync2 } from "node:fs";
 import { basename as basename3, join as join3 } from "node:path";
 var WORKER_TYPES = /* @__PURE__ */ new Set(["subagent", "workflow", "teammate"]);
 var MAX_TRIES = 3;
+var SCAN_LIMIT_MS = 3e3;
 var SESSION_NOTE = `hiraku is active: when you finish responding, build outputs that changed and are registered with hiraku open automatically for the user. Do not open them yourself, unless the user asks you to open something.`;
 async function onStop(input, deps2) {
   try {
@@ -347,6 +369,10 @@ async function onStop(input, deps2) {
     return message ? { systemMessage: message } : {};
   } catch (error) {
     logError(deps2.home, error);
+    if (error instanceof TooWideError) {
+      return { systemMessage: `\u26A0 ${error.message}
+hiraku list \u3067\u756A\u53F7\u3092\u78BA\u304B\u3081\u3001hiraku remove \u3067\u5916\u3057\u3066\u304F\u3060\u3055\u3044` };
+    }
     return {};
   }
 }
@@ -360,11 +386,11 @@ function onSessionStart({ home, now }) {
     return "";
   }
 }
-async function openChanged({ home, now, open }) {
+async function openChanged({ home, now, open, scanLimitMs = SCAN_LIMIT_MS }) {
   const config = loadConfig(home);
   if (config.rules.length === 0) return void 0;
   const prev = loadState(home);
-  const { changed, files } = await scan(config, prev);
+  const { changed, files } = await scan(config, prev, scanLimitMs);
   const paused = prev !== null && isPaused(prev, now());
   const failed = [];
   let opened;
