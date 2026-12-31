@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 
+// src/main.ts
+import { text } from "node:stream/consumers";
+
 // src/commands.ts
 import { homedir as homedir2 } from "node:os";
 import { basename, resolve as resolve2 } from "node:path";
@@ -65,9 +68,9 @@ function homeDir(env = process.env) {
 }
 function loadConfig(home) {
   const path = join(home, "config.json");
-  const text = readIfExists(path);
-  if (text === null) return { rules: [] };
-  const value = parse(text);
+  const text2 = readIfExists(path);
+  if (text2 === null) return { rules: [] };
+  const value = parse(text2);
   if (!isConfig(value)) throw new Error(`\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u3092\u8AAD\u3081\u307E\u305B\u3093: ${path}`);
   return value;
 }
@@ -75,8 +78,8 @@ function saveConfig(home, config) {
   writeJson(home, "config.json", config);
 }
 function loadState(home) {
-  const text = readIfExists(join(home, "state.json"));
-  const value = text === null ? null : parse(text);
+  const text2 = readIfExists(join(home, "state.json"));
+  const value = text2 === null ? null : parse(text2);
   return isState(value) ? value : null;
 }
 function saveState(home, state) {
@@ -128,9 +131,9 @@ function writeJson(home, name, value) {
 `);
   renameSync(temp, join(home, name));
 }
-function parse(text) {
+function parse(text2) {
   try {
-    return JSON.parse(text);
+    return JSON.parse(text2);
   } catch {
     return void 0;
   }
@@ -167,29 +170,29 @@ var HELP = `hiraku - AI\u304C\u4F5C\u3063\u305F\u6210\u679C\u7269\u3092\u3001\u9
   hiraku add "~/*/dist/*.html" --exclude index.html`;
 var UsageError = class extends Error {
 };
-async function run(argv, deps) {
+async function run(argv2, deps2) {
   try {
-    const { values, positionals } = parse2(argv);
+    const { values, positionals } = parse2(argv2);
     if (values.help) {
-      deps.out(HELP);
+      deps2.out(HELP);
       return 0;
     }
     const [command, ...args] = positionals;
-    const done = await withLock(deps.home, async () => {
-      await dispatch(command, args, values.exclude ?? [], deps);
+    const done = await withLock(deps2.home, async () => {
+      await dispatch(command, args, values.exclude ?? [], deps2);
       return true;
     });
     if (!done) throw new UsageError("\u5225\u306Ehiraku\u304C\u52D5\u3044\u3066\u3044\u307E\u3059\u3002\u5C11\u3057\u5F85\u3063\u3066\u304B\u3089\u8A66\u3057\u3066\u304F\u3060\u3055\u3044");
     return 0;
   } catch (error) {
-    deps.out(error instanceof Error ? error.message : String(error));
+    deps2.out(error instanceof Error ? error.message : String(error));
     return 1;
   }
 }
-function parse2(argv) {
+function parse2(argv2) {
   try {
     return parseArgs({
-      args: argv,
+      args: argv2,
       allowPositionals: true,
       options: {
         exclude: { type: "string", multiple: true },
@@ -202,20 +205,20 @@ function parse2(argv) {
 ${HELP}`);
   }
 }
-async function dispatch(command, args, exclude, deps) {
+async function dispatch(command, args, exclude, deps2) {
   switch (command) {
     case void 0:
-      return openLatest(deps);
+      return openLatest(deps2);
     case "add":
-      return add(args, exclude, deps);
+      return add(args, exclude, deps2);
     case "list":
-      return list(deps);
+      return list(deps2);
     case "remove":
-      return remove(args[0], deps);
+      return remove(args[0], deps2);
     case "pause":
-      return pause(args[0], deps);
+      return pause(args[0], deps2);
     case "resume":
-      return setPaused(null, "\u81EA\u52D5\u3067\u958B\u304F\u306E\u3092\u518D\u958B\u3057\u307E\u3057\u305F", deps);
+      return setPaused(null, "\u81EA\u52D5\u3067\u958B\u304F\u306E\u3092\u518D\u958B\u3057\u307E\u3057\u305F", deps2);
     default:
       throw new UsageError(`\u77E5\u3089\u306A\u3044\u30B3\u30DE\u30F3\u30C9\u3067\u3059: ${command}
 
@@ -278,21 +281,21 @@ function remove(value, { home, out }) {
   saveConfig(home, { rules: rules.filter((x) => x !== rule) });
   out(`\u5916\u3057\u307E\u3057\u305F: ${rule.pattern}`);
 }
-async function pause(value, deps) {
+async function pause(value, deps2) {
   if (value === void 0) {
-    return setPaused("forever", "\u81EA\u52D5\u3067\u958B\u304F\u306E\u3092\u6B62\u3081\u307E\u3057\u305F\u3002hiraku resume \u3067\u518D\u958B\u3057\u307E\u3059", deps);
+    return setPaused("forever", "\u81EA\u52D5\u3067\u958B\u304F\u306E\u3092\u6B62\u3081\u307E\u3057\u305F\u3002hiraku resume \u3067\u518D\u958B\u3057\u307E\u3059", deps2);
   }
   const duration = parseDuration(value);
   if (duration === null) throw new UsageError("\u6642\u9593\u306F 30m\u30012h\u30011d \u306E\u3088\u3046\u306B\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044");
-  return setPaused(deps.now() + duration, `\u81EA\u52D5\u3067\u958B\u304F\u306E\u3092 ${value} \u6B62\u3081\u307E\u3057\u305F`, deps);
+  return setPaused(deps2.now() + duration, `\u81EA\u52D5\u3067\u958B\u304F\u306E\u3092 ${value} \u6B62\u3081\u307E\u3057\u305F`, deps2);
 }
 async function setPaused(pausedUntil, message, { home, out }) {
   const files = loadState(home)?.files ?? (await scan(loadConfig(home), null)).files;
   saveState(home, { files, pausedUntil });
   out(message);
 }
-function parseDuration(text) {
-  const match = /^(\d+)([mhd])$/.exec(text);
+function parseDuration(text2) {
+  const match = /^(\d+)([mhd])$/.exec(text2);
   if (!match) return null;
   const unit = { m: 6e4, h: 36e5, d: 864e5 }[match[2]];
   return Number(match[1]) * unit || null;
@@ -304,6 +307,58 @@ function absolute(pattern, cwd) {
 function absoluteExclude(glob, cwd) {
   if (glob.startsWith("**")) return glob;
   return /[\\/]/.test(glob) ? absolute(glob, cwd) : `**/${glob}`;
+}
+
+// src/hook.ts
+import { appendFileSync, mkdirSync as mkdirSync2 } from "node:fs";
+import { basename as basename2, join as join2 } from "node:path";
+var WORKER_TYPES = /* @__PURE__ */ new Set(["subagent", "workflow", "teammate"]);
+var SESSION_NOTE = `hiraku is active: when you finish responding, build outputs that changed and are registered with hiraku open automatically for the user. Do not open them yourself, unless the user asks you to open something.`;
+async function onStop(input, deps2) {
+  try {
+    if (hasRunningWorker(input)) return {};
+    const message = await withLock(deps2.home, () => openChanged(deps2));
+    return message ? { systemMessage: message } : {};
+  } catch (error) {
+    logError(deps2.home, error);
+    return {};
+  }
+}
+function onSessionStart({ home, now }) {
+  try {
+    const state = loadState(home);
+    if (loadConfig(home).rules.length === 0 || state && isPaused(state, now())) return "";
+    return SESSION_NOTE;
+  } catch (error) {
+    logError(home, error);
+    return "";
+  }
+}
+async function openChanged({ home, now, open }) {
+  const config = loadConfig(home);
+  if (config.rules.length === 0) return void 0;
+  const prev = loadState(home);
+  const { changed, files } = await scan(config, prev);
+  const paused = prev !== null && isPaused(prev, now());
+  const [latest, ...others] = paused ? [] : changed;
+  if (latest) await open(latest);
+  saveState(home, { files, pausedUntil: paused ? prev.pausedUntil : null });
+  if (!latest) return void 0;
+  const rest = others.map((path) => basename2(path)).join(", ");
+  return `\u25B6 ${basename2(latest)} \u3092\u958B\u304D\u307E\u3057\u305F${rest && ` (\u307B\u304B\u306B\u5909\u66F4: ${rest})`}`;
+}
+function hasRunningWorker(input) {
+  const tasks = input?.background_tasks;
+  return Array.isArray(tasks) && tasks.some((task) => WORKER_TYPES.has(task?.type) && task.status === "running");
+}
+function logError(home, error) {
+  try {
+    mkdirSync2(home, { recursive: true });
+    const message = error instanceof Error ? error.message : String(error);
+    appendFileSync(join2(home, "error.log"), `${(/* @__PURE__ */ new Date()).toISOString()} ${message}
+`);
+  } catch {
+  }
 }
 
 // src/open.ts
@@ -349,10 +404,27 @@ function launch({ command, args, env }, timeoutMs = 5e3) {
 var openPath = (path) => launch(launchFor(path, process.platform));
 
 // src/main.ts
-process.exitCode = await run(process.argv.slice(2), {
+var argv = process.argv.slice(2);
+var deps = {
   home: homeDir(),
   cwd: process.cwd(),
   now: Date.now,
   open: openPath,
   out: (line) => console.log(line)
-});
+};
+if (argv[0] === "hook") {
+  const input = parseJson(await text(process.stdin).catch(() => ""));
+  const output = input === void 0 ? {} : await onStop(input, deps);
+  if (output.systemMessage) process.stdout.write(JSON.stringify(output));
+} else if (argv[0] === "session-start") {
+  process.stdout.write(onSessionStart(deps));
+} else {
+  process.exitCode = await run(argv, deps);
+}
+function parseJson(source) {
+  try {
+    return JSON.parse(source);
+  } catch {
+    return void 0;
+  }
+}

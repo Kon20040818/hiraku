@@ -1,0 +1,8 @@
+{
+  "name": "hiraku",
+  "description": "Opens what your coding agent just built",
+  "owner": { "name": "Kon20040818" },
+  "plugins": [
+    { "name": "hiraku", "source": "./plugin", "description": "Opens what Claude just built, without being asked." }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "description": "Open changed build outputs when Claude finishes responding",
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/hiraku.mjs", "session-start"], "timeout": 10 }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/hiraku.mjs", "hook"], "timeout": 10 }] }
+    ]
+  }
+}
