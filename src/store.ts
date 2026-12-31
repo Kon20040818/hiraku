@@ -101,7 +101,7 @@ function writeJson(home: string, name: string, value: unknown): void {
 
 function parse(text: string): unknown {
   try {
-    return JSON.parse(text);
+    return JSON.parse(text.replace(/^\ufeff/, ""));
   } catch {
     return undefined;
   }

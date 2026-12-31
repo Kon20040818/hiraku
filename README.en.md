@@ -25,6 +25,7 @@ Then register what you want opened. Keep the quotes around the pattern.
 hiraku add "~/*/dist/*.html" --exclude index.html
 ```
 
+If you give a folder, every HTML file inside it is included.
 Files that already exist are not opened until their contents change.
 
 ## When it opens a file
@@ -32,7 +33,9 @@ Files that already exist are not opened until their contents change.
 - Claude Code finished responding and the **contents** of a registered file changed. A new timestamp alone does not count
 - New files that match a pattern are opened too
 - If several files changed, only the most recent one opens. The others are listed by name
+- In a session with scheduled prompts, such as `/loop`, hiraku only lists what changed
 - If subagents are still working in the background, hiraku waits for them
+- If a shell command such as a build is running in the background, hiraku waits until the file has been unchanged for 2 seconds
 
 Every registered file is checked, whichever folder Claude Code is running in.
 This means a file another session is still working on may open early.

@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -5,7 +6,7 @@ import type { Opener } from "./open.ts";
 import { findFiles, scan, TooWideError } from "./scan.ts";
 import {
   isPaused, loadConfig, loadState, saveConfig, saveState, withLock,
-  type Config, type State,
+  type Config, type Rule, type State,
 } from "./store.ts";
 
 export type Deps = {
@@ -14,6 +15,9 @@ export type Deps = {
   now: () => number;
   open: Opener;
   out: (line: string) => void;
+  /** 別のhirakuが終わるのを待つ時間 */
+  lockWaitMs?: number;
+  sleep?: (ms: number) => Promise<unknown>;
   /** ファイル探しを打ち切るまでの時間 */
   scanLimitMs?: number;
 };
@@ -101,16 +105,16 @@ async function openLatest({ home, open, out }: Deps): Promise<void> {
 
 async function add(patterns: string[], exclude: string[], deps: Deps): Promise<void> {
   const { home, cwd, out, scanLimitMs = ADD_LIMIT_MS } = deps;
-  if (patterns.length === 0) throw new UsageError("登録するパターンを指定してください");
+  if (patterns.length === 0 || patterns.some((x) => x.trim() === "")) throw new UsageError("登録するパターンを指定してください");
   const before = loadConfig(home);
   const added: Config = {
     rules: patterns.map((pattern) => ({
-      pattern: absolute(pattern, cwd),
+      pattern: filesIn(absolute(pattern, cwd)),
       exclude: exclude.map((glob) => absoluteExclude(glob, cwd)),
     })),
   };
   const count = findFiles(added, scanLimitMs).length;
-  const config: Config = { rules: [...before.rules, ...added.rules] };
+  const config: Config = { rules: mergeRules(before.rules, added.rules) };
   const prev = loadState(home);
   const { files } = await scan(config, prev);
   if (prev) {
@@ -185,6 +189,21 @@ export function parseDuration(text: string): number | null {
 function absolute(pattern: string, cwd: string): string {
   const path = resolve(cwd, pattern.replace(/^~(?=[\\/])/, () => homedir()));
   return process.platform === "win32" ? path.replaceAll("\\", "/") : path;
+}
+
+/** フォルダなら、その中のHTMLを指すパターンにする */
+function filesIn(pattern: string): string {
+  const isFolder = statSync(pattern, { throwIfNoEntry: false })?.isDirectory() ?? false;
+  return isFolder ? `${pattern.replace(/\/$/, "")}/**/*.html` : pattern;
+}
+
+/** 同じパターンが2つあると片方の除外が効かなくなるので、後のものに置き換える */
+function mergeRules(before: Rule[], added: Rule[]): Rule[] {
+  const key = (rule: Rule) =>
+    process.platform === "win32" ? rule.pattern.toLowerCase() : rule.pattern;
+  const rules = new Map(before.map((rule) => [key(rule), rule]));
+  for (const rule of added) rules.set(key(rule), rule);
+  return [...rules.values()];
 }
 
 function absoluteExclude(glob: string, cwd: string): string {

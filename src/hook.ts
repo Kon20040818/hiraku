@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { basename, join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import type { Deps } from "./commands.ts";
 import { scan, TooWideError } from "./scan.ts";
 import { isPaused, loadConfig, loadState, saveState, withLock } from "./store.ts";
@@ -13,6 +14,10 @@ const MAX_TRIES = 3;
 /** 応答を待たせすぎないよう、ファイル探しを打ち切る時間 */
 const SCAN_LIMIT_MS = 3000;
 
+/** 裏で動くシェルは終わらないこともあるので、終了ではなく更新が止まるのを待つ */
+const SHELL_TYPES = new Set(["shell", "monitor"]);
+const SETTLE_MS = 2000;
+
 const SESSION_NOTE = `hiraku is active: when you finish responding, build outputs that changed and are \
 registered with hiraku open automatically for the user. Do not open them yourself, \
 unless the user asks you to open something.`;
@@ -20,9 +25,13 @@ unless the user asks you to open something.`;
 /** Claude Codeの作業を止めないよう、何が起きても例外を出さない */
 export async function onStop(input: unknown, deps: Deps): Promise<{ systemMessage?: string }> {
   try {
-    if (hasRunningWorker(input)) return {};
-    const message = await withLock(deps.home, () => openChanged(deps));
-    return message ? { systemMessage: message } : {};
+    if (hasRunning(input, WORKER_TYPES)) return {};
+    const result = await withLock(deps.home, async () => ({ message: await openChanged(deps, {
+      unattended: isUnattended(input),
+      settle: hasRunning(input, SHELL_TYPES),
+    }) }), deps.lockWaitMs);
+    if (!result) throw new Error("別のhirakuが動いていたため、今回は確認できませんでした");
+    return result.message ? { systemMessage: result.message } : {};
   } catch (error) {
     logError(deps.home, error);
     if (error instanceof TooWideError) {
@@ -44,16 +53,30 @@ export function onSessionStart({ home, now }: Deps): string {
 }
 
 async function openChanged(
-  { home, now, open, scanLimitMs = SCAN_LIMIT_MS }: Deps,
+  { home, now, open, sleep = wait, scanLimitMs = SCAN_LIMIT_MS }: Deps,
+  { unattended, settle }: { unattended: boolean; settle: boolean },
 ): Promise<string | undefined> {
   const config = loadConfig(home);
   if (config.rules.length === 0) return undefined;
   const prev = loadState(home);
-  const { changed, files } = await scan(config, prev, scanLimitMs);
+  let { changed, files } = await scan(config, prev, scanLimitMs);
+  if (settle) {
+    // changed は新しい順なので、先頭が落ち着いていれば全て落ち着いている
+    const restMs = () => {
+      const age = now() - (files[changed[0] ?? ""]?.mtimeMs ?? 0);
+      return age >= 0 && age < SETTLE_MS ? Math.ceil(SETTLE_MS - age) : 0;
+    };
+    if (restMs() > 0) {
+      await sleep(restMs());
+      ({ changed, files } = await scan(config, prev, scanLimitMs));
+      // まだ書いている途中なら記録もせず、次の応答で判定し直す
+      if (restMs() > 0) return undefined;
+    }
+  }
   const paused = prev !== null && isPaused(prev, now());
   const failed: string[] = [];
   let opened: string | undefined;
-  for (const path of paused ? [] : changed.slice(0, MAX_TRIES)) {
+  for (const path of paused || unattended ? [] : changed.slice(0, MAX_TRIES)) {
     try {
       await open(path);
       opened = path;
@@ -69,6 +92,9 @@ async function openChanged(
   }
   saveState(home, { files, pausedUntil: paused ? prev.pausedUntil : null });
   if (paused) return undefined;
+  if (unattended && changed.length > 0) {
+    return `変更: ${names(changed)} (自動実行中なので開いていません。hiraku で最新を開けます)`;
+  }
   if (opened === undefined) {
     return failed.length > 0
       ? `⚠ ${names(failed)} を開けませんでした。詳しくは ~/.hiraku/error.log`
@@ -86,10 +112,16 @@ function names(paths: string[]): string {
   return paths.map((path) => basename(path)).join(", ");
 }
 
-function hasRunningWorker(input: unknown): boolean {
+/** /loop などの予定があるなら、見ている人がいないかもしれない */
+function isUnattended(input: unknown): boolean {
+  const crons = (input as { session_crons?: unknown } | null)?.session_crons;
+  return Array.isArray(crons) && crons.length > 0;
+}
+
+function hasRunning(input: unknown, types: Set<string>): boolean {
   const tasks = (input as { background_tasks?: unknown } | null)?.background_tasks;
   return Array.isArray(tasks) && tasks.some((task) =>
-    WORKER_TYPES.has(task?.type) && task.status === "running");
+    types.has(task?.type) && task.status === "running");
 }
 
 function logError(home: string, error: unknown, path?: string): void {

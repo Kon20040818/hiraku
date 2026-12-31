@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { run } from "../src/commands.ts";
@@ -176,5 +176,61 @@ test("登録が広すぎて確かめきれなければ、打ち切って理由�
   const { systemMessage } = await onStop({}, { ...deps, scanLimitMs: 0 });
   assert.match(systemMessage ?? "", /⚠.*広すぎ.*hiraku remove/s);
   assert.match(errors(), /広すぎ/);
+  assert.deepEqual(opened, []);
+});
+
+test("定期実行の予定があるセッションでは開かず、名前だけ出して持ち越さない", async (t) => {
+  const { opened, deps, change } = await setup(t);
+  change("A", 2001); change("B", 2000);
+  const input = { session_crons: [{ id: "1", schedule: "*/10 * * * *", recurring: true }] };
+  assert.deepEqual(await onStop(input, deps), {
+    systemMessage: "変更: A.html, B.html (自動実行中なので開いていません。hiraku で最新を開けます)",
+  });
+  assert.deepEqual(await onStop({ session_crons: [] }, deps), {});
+  assert.deepEqual(opened, []);
+});
+
+/** 眠っている間に時計を進め、必要ならファイルを書き換える */
+function clock(start: number, onSleep: (now: number) => void = () => {}) {
+  let now = start;
+  return {
+    now: () => now,
+    sleep: async (ms: number) => { now += ms; onSleep(now); },
+  };
+}
+const building = { background_tasks: [{ id: "1", type: "shell", status: "running" }] };
+
+test("裏のシェルが動いているときは、更新が落ち着いてから開く", async (t) => {
+  const { opened, deps, file, change } = await setup(t);
+  change("A", 2000);
+  const { now, sleep } = clock(2_000_500);
+  await onStop(building, { ...deps, now, sleep });
+  assert.deepEqual(opened, [file("A")]);
+  assert.ok(now() >= 2_002_000, "書き込みから2秒待つ");
+});
+
+test("裏のシェルが書き続けているなら開かず、次の応答で1回だけ開く", async (t) => {
+  const { opened, deps, file, change } = await setup(t);
+  change("A", 2000);
+  const time = clock(2_000_500, (now) => change("A", now / 1000));
+  assert.deepEqual(await onStop(building, { ...deps, ...time }), {});
+  assert.deepEqual(opened, []);
+  await onStop({}, deps);
+  assert.deepEqual(opened, [file("A")]);
+});
+
+test("裏のシェルが無ければ待たない", async (t) => {
+  const { opened, deps, file, change } = await setup(t);
+  change("A", 2000);
+  await onStop({}, { ...deps, now: () => 2_000_500, sleep: async () => assert.fail("待った") });
+  assert.deepEqual(opened, [file("A")]);
+});
+
+test("ロックを待って諦めたら、開かずに理由を残す", async (t) => {
+  const { home, opened, deps, change, errors } = await setup(t);
+  change("A", 2000);
+  mkdirSync(join(home, "lock"));
+  assert.deepEqual(await onStop({}, { ...deps, lockWaitMs: 50 }), {});
+  assert.match(errors(), /別のhiraku/);
   assert.deepEqual(opened, []);
 });

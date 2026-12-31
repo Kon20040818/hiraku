@@ -4,6 +4,7 @@
 import { text } from "node:stream/consumers";
 
 // src/commands.ts
+import { statSync as statSync3 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { basename as basename2, resolve as resolve2 } from "node:path";
 import { parseArgs } from "node:util";
@@ -172,7 +173,7 @@ function writeJson(home, name, value) {
 }
 function parse2(text2) {
   try {
-    return JSON.parse(text2);
+    return JSON.parse(text2.replace(/^\ufeff/, ""));
   } catch {
     return void 0;
   }
@@ -278,16 +279,16 @@ async function openLatest({ home, open, out }) {
 }
 async function add(patterns, exclude, deps2) {
   const { home, cwd, out, scanLimitMs = ADD_LIMIT_MS } = deps2;
-  if (patterns.length === 0) throw new UsageError("\u767B\u9332\u3059\u308B\u30D1\u30BF\u30FC\u30F3\u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044");
+  if (patterns.length === 0 || patterns.some((x) => x.trim() === "")) throw new UsageError("\u767B\u9332\u3059\u308B\u30D1\u30BF\u30FC\u30F3\u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044");
   const before = loadConfig(home);
   const added = {
     rules: patterns.map((pattern) => ({
-      pattern: absolute(pattern, cwd),
+      pattern: filesIn(absolute(pattern, cwd)),
       exclude: exclude.map((glob) => absoluteExclude(glob, cwd))
     }))
   };
   const count = findFiles(added, scanLimitMs).length;
-  const config = { rules: [...before.rules, ...added.rules] };
+  const config = { rules: mergeRules(before.rules, added.rules) };
   const prev = loadState(home);
   const { files } = await scan(config, prev);
   if (prev) {
@@ -350,6 +351,16 @@ function absolute(pattern, cwd) {
   const path = resolve2(cwd, pattern.replace(/^~(?=[\\/])/, () => homedir2()));
   return process.platform === "win32" ? path.replaceAll("\\", "/") : path;
 }
+function filesIn(pattern) {
+  const isFolder = statSync3(pattern, { throwIfNoEntry: false })?.isDirectory() ?? false;
+  return isFolder ? `${pattern.replace(/\/$/, "")}/**/*.html` : pattern;
+}
+function mergeRules(before, added) {
+  const key = (rule) => process.platform === "win32" ? rule.pattern.toLowerCase() : rule.pattern;
+  const rules = new Map(before.map((rule) => [key(rule), rule]));
+  for (const rule of added) rules.set(key(rule), rule);
+  return [...rules.values()];
+}
 function absoluteExclude(glob, cwd) {
   if (glob.startsWith("**")) return glob;
   return /[\\/]/.test(glob) ? absolute(glob, cwd) : `**/${glob}`;
@@ -358,15 +369,22 @@ function absoluteExclude(glob, cwd) {
 // src/hook.ts
 import { appendFileSync, mkdirSync as mkdirSync2 } from "node:fs";
 import { basename as basename3, join as join3 } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 var WORKER_TYPES = /* @__PURE__ */ new Set(["subagent", "workflow", "teammate"]);
 var MAX_TRIES = 3;
 var SCAN_LIMIT_MS = 3e3;
+var SHELL_TYPES = /* @__PURE__ */ new Set(["shell", "monitor"]);
+var SETTLE_MS = 2e3;
 var SESSION_NOTE = `hiraku is active: when you finish responding, build outputs that changed and are registered with hiraku open automatically for the user. Do not open them yourself, unless the user asks you to open something.`;
 async function onStop(input, deps2) {
   try {
-    if (hasRunningWorker(input)) return {};
-    const message = await withLock(deps2.home, () => openChanged(deps2));
-    return message ? { systemMessage: message } : {};
+    if (hasRunning(input, WORKER_TYPES)) return {};
+    const result = await withLock(deps2.home, async () => ({ message: await openChanged(deps2, {
+      unattended: isUnattended(input),
+      settle: hasRunning(input, SHELL_TYPES)
+    }) }), deps2.lockWaitMs);
+    if (!result) throw new Error("\u5225\u306Ehiraku\u304C\u52D5\u3044\u3066\u3044\u305F\u305F\u3081\u3001\u4ECA\u56DE\u306F\u78BA\u8A8D\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F");
+    return result.message ? { systemMessage: result.message } : {};
   } catch (error) {
     logError(deps2.home, error);
     if (error instanceof TooWideError) {
@@ -386,15 +404,26 @@ function onSessionStart({ home, now }) {
     return "";
   }
 }
-async function openChanged({ home, now, open, scanLimitMs = SCAN_LIMIT_MS }) {
+async function openChanged({ home, now, open, sleep: sleep2 = wait, scanLimitMs = SCAN_LIMIT_MS }, { unattended, settle }) {
   const config = loadConfig(home);
   if (config.rules.length === 0) return void 0;
   const prev = loadState(home);
-  const { changed, files } = await scan(config, prev, scanLimitMs);
+  let { changed, files } = await scan(config, prev, scanLimitMs);
+  if (settle) {
+    const restMs = () => {
+      const age = now() - (files[changed[0] ?? ""]?.mtimeMs ?? 0);
+      return age >= 0 && age < SETTLE_MS ? Math.ceil(SETTLE_MS - age) : 0;
+    };
+    if (restMs() > 0) {
+      await sleep2(restMs());
+      ({ changed, files } = await scan(config, prev, scanLimitMs));
+      if (restMs() > 0) return void 0;
+    }
+  }
   const paused = prev !== null && isPaused(prev, now());
   const failed = [];
   let opened;
-  for (const path of paused ? [] : changed.slice(0, MAX_TRIES)) {
+  for (const path of paused || unattended ? [] : changed.slice(0, MAX_TRIES)) {
     try {
       await open(path);
       opened = path;
@@ -409,6 +438,9 @@ async function openChanged({ home, now, open, scanLimitMs = SCAN_LIMIT_MS }) {
   }
   saveState(home, { files, pausedUntil: paused ? prev.pausedUntil : null });
   if (paused) return void 0;
+  if (unattended && changed.length > 0) {
+    return `\u5909\u66F4: ${names(changed)} (\u81EA\u52D5\u5B9F\u884C\u4E2D\u306A\u306E\u3067\u958B\u3044\u3066\u3044\u307E\u305B\u3093\u3002hiraku \u3067\u6700\u65B0\u3092\u958B\u3051\u307E\u3059)`;
+  }
   if (opened === void 0) {
     return failed.length > 0 ? `\u26A0 ${names(failed)} \u3092\u958B\u3051\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u8A73\u3057\u304F\u306F ~/.hiraku/error.log` : void 0;
   }
@@ -422,9 +454,13 @@ async function openChanged({ home, now, open, scanLimitMs = SCAN_LIMIT_MS }) {
 function names(paths) {
   return paths.map((path) => basename3(path)).join(", ");
 }
-function hasRunningWorker(input) {
+function isUnattended(input) {
+  const crons = input?.session_crons;
+  return Array.isArray(crons) && crons.length > 0;
+}
+function hasRunning(input, types) {
   const tasks = input?.background_tasks;
-  return Array.isArray(tasks) && tasks.some((task) => WORKER_TYPES.has(task?.type) && task.status === "running");
+  return Array.isArray(tasks) && tasks.some((task) => types.has(task?.type) && task.status === "running");
 }
 function logError(home, error, path) {
   try {
