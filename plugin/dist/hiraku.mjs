@@ -365,7 +365,7 @@ var SESSION_NOTE = `hiraku is active: when you finish responding, build outputs 
 async function onStop(input, deps2) {
   try {
     if (hasRunningWorker(input)) return {};
-    const message = await withLock(deps2.home, () => openChanged(deps2));
+    const message = await withLock(deps2.home, () => openChanged(deps2, isUnattended(input)));
     return message ? { systemMessage: message } : {};
   } catch (error) {
     logError(deps2.home, error);
@@ -386,7 +386,7 @@ function onSessionStart({ home, now }) {
     return "";
   }
 }
-async function openChanged({ home, now, open, scanLimitMs = SCAN_LIMIT_MS }) {
+async function openChanged({ home, now, open, scanLimitMs = SCAN_LIMIT_MS }, unattended) {
   const config = loadConfig(home);
   if (config.rules.length === 0) return void 0;
   const prev = loadState(home);
@@ -394,7 +394,7 @@ async function openChanged({ home, now, open, scanLimitMs = SCAN_LIMIT_MS }) {
   const paused = prev !== null && isPaused(prev, now());
   const failed = [];
   let opened;
-  for (const path of paused ? [] : changed.slice(0, MAX_TRIES)) {
+  for (const path of paused || unattended ? [] : changed.slice(0, MAX_TRIES)) {
     try {
       await open(path);
       opened = path;
@@ -409,6 +409,9 @@ async function openChanged({ home, now, open, scanLimitMs = SCAN_LIMIT_MS }) {
   }
   saveState(home, { files, pausedUntil: paused ? prev.pausedUntil : null });
   if (paused) return void 0;
+  if (unattended && changed.length > 0) {
+    return `\u5909\u66F4: ${names(changed)} (\u81EA\u52D5\u5B9F\u884C\u4E2D\u306A\u306E\u3067\u958B\u3044\u3066\u3044\u307E\u305B\u3093\u3002hiraku \u3067\u6700\u65B0\u3092\u958B\u3051\u307E\u3059)`;
+  }
   if (opened === void 0) {
     return failed.length > 0 ? `\u26A0 ${names(failed)} \u3092\u958B\u3051\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u8A73\u3057\u304F\u306F ~/.hiraku/error.log` : void 0;
   }
@@ -421,6 +424,10 @@ async function openChanged({ home, now, open, scanLimitMs = SCAN_LIMIT_MS }) {
 }
 function names(paths) {
   return paths.map((path) => basename3(path)).join(", ");
+}
+function isUnattended(input) {
+  const crons = input?.session_crons;
+  return Array.isArray(crons) && crons.length > 0;
 }
 function hasRunningWorker(input) {
   const tasks = input?.background_tasks;

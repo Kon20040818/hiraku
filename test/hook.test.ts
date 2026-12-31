@@ -178,3 +178,14 @@ test("登録が広すぎて確かめきれなければ、打ち切って理由�
   assert.match(errors(), /広すぎ/);
   assert.deepEqual(opened, []);
 });
+
+test("定期実行の予定があるセッションでは開かず、名前だけ出して持ち越さない", async (t) => {
+  const { opened, deps, change } = await setup(t);
+  change("A", 2001); change("B", 2000);
+  const input = { session_crons: [{ id: "1", schedule: "*/10 * * * *", recurring: true }] };
+  assert.deepEqual(await onStop(input, deps), {
+    systemMessage: "変更: A.html, B.html (自動実行中なので開いていません。hiraku で最新を開けます)",
+  });
+  assert.deepEqual(await onStop({ session_crons: [] }, deps), {});
+  assert.deepEqual(opened, []);
+});

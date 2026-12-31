@@ -21,7 +21,7 @@ unless the user asks you to open something.`;
 export async function onStop(input: unknown, deps: Deps): Promise<{ systemMessage?: string }> {
   try {
     if (hasRunningWorker(input)) return {};
-    const message = await withLock(deps.home, () => openChanged(deps));
+    const message = await withLock(deps.home, () => openChanged(deps, isUnattended(input)));
     return message ? { systemMessage: message } : {};
   } catch (error) {
     logError(deps.home, error);
@@ -45,6 +45,7 @@ export function onSessionStart({ home, now }: Deps): string {
 
 async function openChanged(
   { home, now, open, scanLimitMs = SCAN_LIMIT_MS }: Deps,
+  unattended: boolean,
 ): Promise<string | undefined> {
   const config = loadConfig(home);
   if (config.rules.length === 0) return undefined;
@@ -53,7 +54,7 @@ async function openChanged(
   const paused = prev !== null && isPaused(prev, now());
   const failed: string[] = [];
   let opened: string | undefined;
-  for (const path of paused ? [] : changed.slice(0, MAX_TRIES)) {
+  for (const path of paused || unattended ? [] : changed.slice(0, MAX_TRIES)) {
     try {
       await open(path);
       opened = path;
@@ -69,6 +70,9 @@ async function openChanged(
   }
   saveState(home, { files, pausedUntil: paused ? prev.pausedUntil : null });
   if (paused) return undefined;
+  if (unattended && changed.length > 0) {
+    return `変更: ${names(changed)} (自動実行中なので開いていません。hiraku で最新を開けます)`;
+  }
   if (opened === undefined) {
     return failed.length > 0
       ? `⚠ ${names(failed)} を開けませんでした。詳しくは ~/.hiraku/error.log`
@@ -84,6 +88,12 @@ async function openChanged(
 
 function names(paths: string[]): string {
   return paths.map((path) => basename(path)).join(", ");
+}
+
+/** /loop などの予定があるなら、見ている人がいないかもしれない */
+function isUnattended(input: unknown): boolean {
+  const crons = (input as { session_crons?: unknown } | null)?.session_crons;
+  return Array.isArray(crons) && crons.length > 0;
 }
 
 function hasRunningWorker(input: unknown): boolean {

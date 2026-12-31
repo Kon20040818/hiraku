@@ -32,6 +32,7 @@ Files that already exist are not opened until their contents change.
 - Claude Code finished responding and the **contents** of a registered file changed. A new timestamp alone does not count
 - New files that match a pattern are opened too
 - If several files changed, only the most recent one opens. The others are listed by name
+- In a session with scheduled prompts, such as `/loop`, hiraku only lists what changed
 - If subagents are still working in the background, hiraku waits for them
 
 Every registered file is checked, whichever folder Claude Code is running in.
