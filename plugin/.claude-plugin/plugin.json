@@ -1,6 +1,6 @@
 {
   "name": "hiraku",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Opens what Claude just built, without being asked.",
   "author": { "name": "Kon20040818" },
   "license": "MIT"

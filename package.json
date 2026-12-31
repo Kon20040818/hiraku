@@ -1,6 +1,6 @@
 {
   "name": "hiraku-cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Opens what your coding agent just built, without being asked.",
   "type": "module",
   "license": "MIT",
