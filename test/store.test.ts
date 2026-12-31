@@ -91,3 +91,9 @@ test("fn が失敗してもロックは残らない", async (t) => {
   await assert.rejects(withLock(home, async () => { throw new Error("x"); }), /x/);
   assert.equal(existsSync(join(home, "lock")), false);
 });
+
+test("BOM付きで保存された設定も読める", (t) => {
+  const home = tempDir(t);
+  writeFileSync(join(home, "config.json"), '\ufeff{"rules":[]}');
+  assert.deepEqual(loadConfig(home), { rules: [] });
+});

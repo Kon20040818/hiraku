@@ -26,11 +26,12 @@ unless the user asks you to open something.`;
 export async function onStop(input: unknown, deps: Deps): Promise<{ systemMessage?: string }> {
   try {
     if (hasRunning(input, WORKER_TYPES)) return {};
-    const message = await withLock(deps.home, () => openChanged(deps, {
+    const result = await withLock(deps.home, async () => ({ message: await openChanged(deps, {
       unattended: isUnattended(input),
       settle: hasRunning(input, SHELL_TYPES),
-    }));
-    return message ? { systemMessage: message } : {};
+    }) }), deps.lockWaitMs);
+    if (!result) throw new Error("別のhirakuが動いていたため、今回は確認できませんでした");
+    return result.message ? { systemMessage: result.message } : {};
   } catch (error) {
     logError(deps.home, error);
     if (error instanceof TooWideError) {

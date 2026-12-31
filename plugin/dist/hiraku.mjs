@@ -173,7 +173,7 @@ function writeJson(home, name, value) {
 }
 function parse2(text2) {
   try {
-    return JSON.parse(text2);
+    return JSON.parse(text2.replace(/^\ufeff/, ""));
   } catch {
     return void 0;
   }
@@ -379,11 +379,12 @@ var SESSION_NOTE = `hiraku is active: when you finish responding, build outputs 
 async function onStop(input, deps2) {
   try {
     if (hasRunning(input, WORKER_TYPES)) return {};
-    const message = await withLock(deps2.home, () => openChanged(deps2, {
+    const result = await withLock(deps2.home, async () => ({ message: await openChanged(deps2, {
       unattended: isUnattended(input),
       settle: hasRunning(input, SHELL_TYPES)
-    }));
-    return message ? { systemMessage: message } : {};
+    }) }), deps2.lockWaitMs);
+    if (!result) throw new Error("\u5225\u306Ehiraku\u304C\u52D5\u3044\u3066\u3044\u305F\u305F\u3081\u3001\u4ECA\u56DE\u306F\u78BA\u8A8D\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F");
+    return result.message ? { systemMessage: result.message } : {};
   } catch (error) {
     logError(deps2.home, error);
     if (error instanceof TooWideError) {

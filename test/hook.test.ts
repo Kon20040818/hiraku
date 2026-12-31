@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { run } from "../src/commands.ts";
@@ -224,4 +224,13 @@ test("裏のシェルが無ければ待たない", async (t) => {
   change("A", 2000);
   await onStop({}, { ...deps, now: () => 2_000_500, sleep: async () => assert.fail("待った") });
   assert.deepEqual(opened, [file("A")]);
+});
+
+test("ロックを待って諦めたら、開かずに理由を残す", async (t) => {
+  const { home, opened, deps, change, errors } = await setup(t);
+  change("A", 2000);
+  mkdirSync(join(home, "lock"));
+  assert.deepEqual(await onStop({}, { ...deps, lockWaitMs: 50 }), {});
+  assert.match(errors(), /別のhiraku/);
+  assert.deepEqual(opened, []);
 });
