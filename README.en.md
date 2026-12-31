@@ -25,6 +25,7 @@ Then register what you want opened. Keep the quotes around the pattern.
 hiraku add "~/*/dist/*.html" --exclude index.html
 ```
 
+If you give a folder, every HTML file inside it is included.
 Files that already exist are not opened until their contents change.
 
 ## When it opens a file

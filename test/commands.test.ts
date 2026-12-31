@@ -156,3 +156,25 @@ test("広すぎる登録があっても、list で番号を確かめて外せる
   assert.equal(await run(["remove", "1"], { ...deps, scanLimitMs: 0 }), 0);
   assert.deepEqual(loadConfig(home).rules, []);
 });
+
+test("フォルダを登録すると、中のHTMLが対象になる", async (t) => {
+  const { dir, home, hiraku } = setup(t);
+  assert.equal(await hiraku("add", "a/dist"), 0);
+  assert.deepEqual(loadConfig(home).rules.map((r) => r.pattern), [`${slash(dir)}/a/dist/**/*.html`]);
+  const added = put(join(dir, "a/dist/sub/N.html"), "n", 2000);
+  assert.deepEqual((await scan(loadConfig(home), loadState(home))).changed, [added]);
+});
+
+test("空のパターンは断る", async (t) => {
+  const { home, hiraku } = setup(t);
+  assert.equal(await hiraku("add", ""), 1);
+  assert.equal(await hiraku("add", "a/*", " "), 1);
+  assert.deepEqual(loadConfig(home).rules, []);
+});
+
+test("同じパターンは増やさず、除外だけを更新する", async (t) => {
+  const { home, hiraku } = setup(t);
+  await hiraku("add", "a/*", "b/*", "a/*");
+  await hiraku("add", "a/*", "--exclude", "x.html");
+  assert.deepEqual(loadConfig(home).rules.map((r) => r.exclude), [["**/x.html"], []]);
+});

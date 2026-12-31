@@ -4,6 +4,7 @@
 import { text } from "node:stream/consumers";
 
 // src/commands.ts
+import { statSync as statSync3 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { basename as basename2, resolve as resolve2 } from "node:path";
 import { parseArgs } from "node:util";
@@ -278,16 +279,16 @@ async function openLatest({ home, open, out }) {
 }
 async function add(patterns, exclude, deps2) {
   const { home, cwd, out, scanLimitMs = ADD_LIMIT_MS } = deps2;
-  if (patterns.length === 0) throw new UsageError("\u767B\u9332\u3059\u308B\u30D1\u30BF\u30FC\u30F3\u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044");
+  if (patterns.length === 0 || patterns.some((x) => x.trim() === "")) throw new UsageError("\u767B\u9332\u3059\u308B\u30D1\u30BF\u30FC\u30F3\u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044");
   const before = loadConfig(home);
   const added = {
     rules: patterns.map((pattern) => ({
-      pattern: absolute(pattern, cwd),
+      pattern: filesIn(absolute(pattern, cwd)),
       exclude: exclude.map((glob) => absoluteExclude(glob, cwd))
     }))
   };
   const count = findFiles(added, scanLimitMs).length;
-  const config = { rules: [...before.rules, ...added.rules] };
+  const config = { rules: mergeRules(before.rules, added.rules) };
   const prev = loadState(home);
   const { files } = await scan(config, prev);
   if (prev) {
@@ -349,6 +350,16 @@ function parseDuration(text2) {
 function absolute(pattern, cwd) {
   const path = resolve2(cwd, pattern.replace(/^~(?=[\\/])/, () => homedir2()));
   return process.platform === "win32" ? path.replaceAll("\\", "/") : path;
+}
+function filesIn(pattern) {
+  const isFolder = statSync3(pattern, { throwIfNoEntry: false })?.isDirectory() ?? false;
+  return isFolder ? `${pattern.replace(/\/$/, "")}/**/*.html` : pattern;
+}
+function mergeRules(before, added) {
+  const key = (rule) => process.platform === "win32" ? rule.pattern.toLowerCase() : rule.pattern;
+  const rules = new Map(before.map((rule) => [key(rule), rule]));
+  for (const rule of added) rules.set(key(rule), rule);
+  return [...rules.values()];
 }
 function absoluteExclude(glob, cwd) {
   if (glob.startsWith("**")) return glob;

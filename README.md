@@ -29,6 +29,7 @@ claude plugin install hiraku@hiraku
 hiraku add "~/*/dist/*.html" --exclude index.html
 ```
 
+フォルダを指定すると、中のHTMLがすべて対象になります。
 登録した時点であるファイルは開きません。次に中身が変わったときから開きます。
 
 ## いつ開くか
