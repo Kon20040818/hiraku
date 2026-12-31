@@ -358,14 +358,20 @@ function absoluteExclude(glob, cwd) {
 // src/hook.ts
 import { appendFileSync, mkdirSync as mkdirSync2 } from "node:fs";
 import { basename as basename3, join as join3 } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 var WORKER_TYPES = /* @__PURE__ */ new Set(["subagent", "workflow", "teammate"]);
 var MAX_TRIES = 3;
 var SCAN_LIMIT_MS = 3e3;
+var SHELL_TYPES = /* @__PURE__ */ new Set(["shell", "monitor"]);
+var SETTLE_MS = 2e3;
 var SESSION_NOTE = `hiraku is active: when you finish responding, build outputs that changed and are registered with hiraku open automatically for the user. Do not open them yourself, unless the user asks you to open something.`;
 async function onStop(input, deps2) {
   try {
-    if (hasRunningWorker(input)) return {};
-    const message = await withLock(deps2.home, () => openChanged(deps2, isUnattended(input)));
+    if (hasRunning(input, WORKER_TYPES)) return {};
+    const message = await withLock(deps2.home, () => openChanged(deps2, {
+      unattended: isUnattended(input),
+      settle: hasRunning(input, SHELL_TYPES)
+    }));
     return message ? { systemMessage: message } : {};
   } catch (error) {
     logError(deps2.home, error);
@@ -386,11 +392,22 @@ function onSessionStart({ home, now }) {
     return "";
   }
 }
-async function openChanged({ home, now, open, scanLimitMs = SCAN_LIMIT_MS }, unattended) {
+async function openChanged({ home, now, open, sleep: sleep2 = wait, scanLimitMs = SCAN_LIMIT_MS }, { unattended, settle }) {
   const config = loadConfig(home);
   if (config.rules.length === 0) return void 0;
   const prev = loadState(home);
-  const { changed, files } = await scan(config, prev, scanLimitMs);
+  let { changed, files } = await scan(config, prev, scanLimitMs);
+  if (settle) {
+    const restMs = () => {
+      const age = now() - (files[changed[0] ?? ""]?.mtimeMs ?? 0);
+      return age >= 0 && age < SETTLE_MS ? Math.ceil(SETTLE_MS - age) : 0;
+    };
+    if (restMs() > 0) {
+      await sleep2(restMs());
+      ({ changed, files } = await scan(config, prev, scanLimitMs));
+      if (restMs() > 0) return void 0;
+    }
+  }
   const paused = prev !== null && isPaused(prev, now());
   const failed = [];
   let opened;
@@ -429,9 +446,9 @@ function isUnattended(input) {
   const crons = input?.session_crons;
   return Array.isArray(crons) && crons.length > 0;
 }
-function hasRunningWorker(input) {
+function hasRunning(input, types) {
   const tasks = input?.background_tasks;
-  return Array.isArray(tasks) && tasks.some((task) => WORKER_TYPES.has(task?.type) && task.status === "running");
+  return Array.isArray(tasks) && tasks.some((task) => types.has(task?.type) && task.status === "running");
 }
 function logError(home, error, path) {
   try {

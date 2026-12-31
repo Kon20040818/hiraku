@@ -34,6 +34,7 @@ Files that already exist are not opened until their contents change.
 - If several files changed, only the most recent one opens. The others are listed by name
 - In a session with scheduled prompts, such as `/loop`, hiraku only lists what changed
 - If subagents are still working in the background, hiraku waits for them
+- If a shell command such as a build is running in the background, hiraku waits until the file has been unchanged for 2 seconds
 
 Every registered file is checked, whichever folder Claude Code is running in.
 This means a file another session is still working on may open early.

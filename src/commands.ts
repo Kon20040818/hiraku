@@ -14,6 +14,7 @@ export type Deps = {
   now: () => number;
   open: Opener;
   out: (line: string) => void;
+  sleep?: (ms: number) => Promise<unknown>;
   /** ファイル探しを打ち切るまでの時間 */
   scanLimitMs?: number;
 };
