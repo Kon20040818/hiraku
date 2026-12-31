@@ -15,13 +15,11 @@ Claude: 直しました。
 
 ## 導入
 
-Node.js 22.20以上が必要です。まだnpmには公開していないので、このリポジトリを手元に置いて使います。
+Node.js 22.20以上が必要です。
 
 ```sh
-npm install
-npm run build
-npm link
-claude plugin marketplace add .
+npm install -g github:Kon20040818/hiraku
+claude plugin marketplace add Kon20040818/hiraku
 claude plugin install hiraku@hiraku
 ```
 
@@ -41,6 +39,9 @@ hiraku add "~/*/dist/*.html" --exclude index.html
 - サブエージェントなどが裏で作業中なら、終わるまで待ちます
 
 どのフォルダでClaude Codeを使っていても、登録したファイルすべてを確かめます。
+そのため、別のClaude Codeが作業中のファイルを、途中で開くことがあります。
+
+停止中に変わったものは、再開しても開きません。見たいときは `hiraku` で開いてください。
 
 ## コマンド
 

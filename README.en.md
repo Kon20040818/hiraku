@@ -11,13 +11,11 @@ responding, hiraku checks your registered build outputs and opens the one that c
 
 ## Install
 
-Requires Node.js 22.20 or later. hiraku is not on npm yet, so use a local copy of this repository.
+Requires Node.js 22.20 or later.
 
 ```sh
-npm install
-npm run build
-npm link
-claude plugin marketplace add .
+npm install -g github:Kon20040818/hiraku
+claude plugin marketplace add Kon20040818/hiraku
 claude plugin install hiraku@hiraku
 ```
 
@@ -37,6 +35,9 @@ Files that already exist are not opened until their contents change.
 - If subagents are still working in the background, hiraku waits for them
 
 Every registered file is checked, whichever folder Claude Code is running in.
+This means a file another session is still working on may open early.
+
+Changes made while hiraku is paused do not open after you resume. Run `hiraku` to open the latest one.
 
 ## Commands
 
