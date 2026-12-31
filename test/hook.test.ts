@@ -99,10 +99,26 @@ test("開けなければ記録に残し、次にもう一度試す", async (t) =
   const { opened, deps, file, change, errors } = await setup(t);
   change("A", 2000);
   const failing = { ...deps, open: async () => { throw new Error("開けない"); } };
-  assert.deepEqual(await onStop({}, failing), {});
-  assert.match(errors(), /開けない/);
+  assert.deepEqual(await onStop({}, failing), {
+    systemMessage: "⚠ A.html を開けませんでした。詳しくは ~/.hiraku/error.log",
+  });
+  assert.match(errors(), /A\.html.*開けない/);
   await onStop({}, deps);
   assert.deepEqual(opened, [file("A")]);
+});
+
+test("最新が開けなければ次を開き、開けなかったものだけ次に試す", async (t) => {
+  const { opened, deps, file, change } = await setup(t);
+  change("A", 2001); change("B", 2000);
+  const partly = { ...deps, open: async (path: string) => {
+    if (path === file("A")) throw new Error("開けない");
+    opened.push(path);
+  } };
+  assert.deepEqual(await onStop({}, partly), {
+    systemMessage: "▶ B.html を開きました (開けなかった: A.html)",
+  });
+  await onStop({}, deps);
+  assert.deepEqual(opened, [file("B"), file("A")]);
 });
 
 test("設定が壊れていても例外を出さず、記録に残す", async (t) => {

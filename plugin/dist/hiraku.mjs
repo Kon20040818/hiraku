@@ -5,22 +5,47 @@ import { text } from "node:stream/consumers";
 
 // src/commands.ts
 import { homedir as homedir2 } from "node:os";
-import { basename, resolve as resolve2 } from "node:path";
+import { basename as basename2, resolve as resolve2 } from "node:path";
 import { parseArgs } from "node:util";
 
 // src/scan.ts
 import { createHash } from "node:crypto";
-import { createReadStream, globSync, statSync } from "node:fs";
-import { matchesGlob, resolve } from "node:path";
+import { createReadStream, existsSync, globSync, statSync } from "node:fs";
+import { basename, isAbsolute, join, matchesGlob, parse, relative, resolve } from "node:path";
+var SEPARATOR = process.platform === "win32" ? /[\\/]/ : /\//;
 function findFiles(config) {
   const found = /* @__PURE__ */ new Set();
   for (const { pattern, exclude } of config.rules) {
-    for (const match of globSync(pattern)) {
-      const path = resolve(match);
-      if (!exclude.some((glob) => matchesGlob(path, glob))) found.add(path);
+    const { base, rest } = splitPattern(pattern);
+    const paths = rest === "" ? [resolve(base)] : globSync(rest, { cwd: base }).map((x) => resolve(base, x));
+    for (const path of paths) {
+      if (!exclude.some((glob) => isExcluded(path, base, glob))) found.add(path);
     }
   }
   return [...found];
+}
+function splitPattern(pattern) {
+  const { root } = parse(pattern);
+  const segments = pattern.slice(root.length).split(SEPARATOR).filter(Boolean);
+  let base = root;
+  while (segments[0] !== void 0 && existsSync(join(base, segments[0]))) {
+    base = join(base, segments.shift());
+  }
+  return { base, rest: segments.join("/") };
+}
+function isExcluded(path, ruleBase, exclude) {
+  let from = ruleBase;
+  let glob = exclude;
+  if (!exclude.startsWith("**")) ({ base: from, rest: glob } = splitPattern(exclude));
+  const inside = relative(from, path);
+  if (inside.startsWith("..") || isAbsolute(inside)) return false;
+  if (glob === "") return true;
+  const target = showDots(inside || basename(path));
+  const wanted = showDots(glob.replace(/[\\/]+$/, ""));
+  return matchesGlob(target, wanted) || matchesGlob(target, `${wanted}/**`);
+}
+function showDots(path) {
+  return path.replace(/(^|[\\/])\./g, "$1");
 }
 async function scan(config, prev) {
   const files = {};
@@ -60,17 +85,17 @@ async function hashFile(path) {
 // src/store.ts
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync as statSync2, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join as join2 } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 var STALE_LOCK_MS = 3e4;
 function homeDir(env = process.env) {
-  return env.HIRAKU_HOME || join(homedir(), ".hiraku");
+  return env.HIRAKU_HOME || join2(homedir(), ".hiraku");
 }
 function loadConfig(home) {
-  const path = join(home, "config.json");
+  const path = join2(home, "config.json");
   const text2 = readIfExists(path);
   if (text2 === null) return { rules: [] };
-  const value = parse(text2);
+  const value = parse2(text2);
   if (!isConfig(value)) throw new Error(`\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u3092\u8AAD\u3081\u307E\u305B\u3093: ${path}`);
   return value;
 }
@@ -78,8 +103,8 @@ function saveConfig(home, config) {
   writeJson(home, "config.json", config);
 }
 function loadState(home) {
-  const text2 = readIfExists(join(home, "state.json"));
-  const value = text2 === null ? null : parse(text2);
+  const text2 = readIfExists(join2(home, "state.json"));
+  const value = text2 === null ? null : parse2(text2);
   return isState(value) ? value : null;
 }
 function saveState(home, state) {
@@ -91,7 +116,7 @@ function isPaused(state, now) {
 }
 async function withLock(home, fn, waitMs = 3e3) {
   mkdirSync(home, { recursive: true });
-  const lock = join(home, "lock");
+  const lock = join2(home, "lock");
   const deadline = Date.now() + waitMs;
   while (!tryLock(lock)) {
     if (Date.now() >= deadline) return void 0;
@@ -126,12 +151,12 @@ function readIfExists(path) {
 }
 function writeJson(home, name, value) {
   mkdirSync(home, { recursive: true });
-  const temp = join(home, `${name}.${process.pid}.tmp`);
+  const temp = join2(home, `${name}.${process.pid}.tmp`);
   writeFileSync(temp, `${JSON.stringify(value, null, 2)}
 `);
-  renameSync(temp, join(home, name));
+  renameSync(temp, join2(home, name));
 }
-function parse(text2) {
+function parse2(text2) {
   try {
     return JSON.parse(text2);
   } catch {
@@ -172,7 +197,7 @@ var UsageError = class extends Error {
 };
 async function run(argv2, deps2) {
   try {
-    const { values, positionals } = parse2(argv2);
+    const { values, positionals } = parse3(argv2);
     if (values.help) {
       deps2.out(HELP);
       return 0;
@@ -189,7 +214,7 @@ async function run(argv2, deps2) {
     return 1;
   }
 }
-function parse2(argv2) {
+function parse3(argv2) {
   try {
     return parseArgs({
       args: argv2,
@@ -234,7 +259,7 @@ async function openLatest({ home, open, out }) {
   }
   await open(latest[0]);
   saveState(home, { files, pausedUntil: prev?.pausedUntil ?? null });
-  out(`\u25B6 ${basename(latest[0])} \u3092\u958B\u304D\u307E\u3057\u305F`);
+  out(`\u25B6 ${basename2(latest[0])} \u3092\u958B\u304D\u307E\u3057\u305F`);
 }
 async function add(patterns, exclude, { home, cwd, out }) {
   if (patterns.length === 0) throw new UsageError("\u767B\u9332\u3059\u308B\u30D1\u30BF\u30FC\u30F3\u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044");
@@ -311,8 +336,9 @@ function absoluteExclude(glob, cwd) {
 
 // src/hook.ts
 import { appendFileSync, mkdirSync as mkdirSync2 } from "node:fs";
-import { basename as basename2, join as join2 } from "node:path";
+import { basename as basename3, join as join3 } from "node:path";
 var WORKER_TYPES = /* @__PURE__ */ new Set(["subagent", "workflow", "teammate"]);
+var MAX_TRIES = 3;
 var SESSION_NOTE = `hiraku is active: when you finish responding, build outputs that changed and are registered with hiraku open automatically for the user. Do not open them yourself, unless the user asks you to open something.`;
 async function onStop(input, deps2) {
   try {
@@ -340,22 +366,45 @@ async function openChanged({ home, now, open }) {
   const prev = loadState(home);
   const { changed, files } = await scan(config, prev);
   const paused = prev !== null && isPaused(prev, now());
-  const [latest, ...others] = paused ? [] : changed;
-  if (latest) await open(latest);
+  const failed = [];
+  let opened;
+  for (const path of paused ? [] : changed.slice(0, MAX_TRIES)) {
+    try {
+      await open(path);
+      opened = path;
+      break;
+    } catch (error) {
+      logError(home, error, path);
+      failed.push(path);
+      const before = prev?.files[path];
+      if (before) files[path] = before;
+      else delete files[path];
+    }
+  }
   saveState(home, { files, pausedUntil: paused ? prev.pausedUntil : null });
-  if (!latest) return void 0;
-  const rest = others.map((path) => basename2(path)).join(", ");
-  return `\u25B6 ${basename2(latest)} \u3092\u958B\u304D\u307E\u3057\u305F${rest && ` (\u307B\u304B\u306B\u5909\u66F4: ${rest})`}`;
+  if (paused) return void 0;
+  if (opened === void 0) {
+    return failed.length > 0 ? `\u26A0 ${names(failed)} \u3092\u958B\u3051\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u8A73\u3057\u304F\u306F ~/.hiraku/error.log` : void 0;
+  }
+  const others = changed.filter((path) => path !== opened && !failed.includes(path));
+  const notes = [
+    failed.length > 0 ? `\u958B\u3051\u306A\u304B\u3063\u305F: ${names(failed)}` : "",
+    others.length > 0 ? `\u307B\u304B\u306B\u5909\u66F4: ${names(others)}` : ""
+  ].filter(Boolean);
+  return `\u25B6 ${basename3(opened)} \u3092\u958B\u304D\u307E\u3057\u305F${notes.length > 0 ? ` (${notes.join("\u3001")})` : ""}`;
+}
+function names(paths) {
+  return paths.map((path) => basename3(path)).join(", ");
 }
 function hasRunningWorker(input) {
   const tasks = input?.background_tasks;
   return Array.isArray(tasks) && tasks.some((task) => WORKER_TYPES.has(task?.type) && task.status === "running");
 }
-function logError(home, error) {
+function logError(home, error, path) {
   try {
     mkdirSync2(home, { recursive: true });
     const message = error instanceof Error ? error.message : String(error);
-    appendFileSync(join2(home, "error.log"), `${(/* @__PURE__ */ new Date()).toISOString()} ${message}
+    appendFileSync(join3(home, "error.log"), `${(/* @__PURE__ */ new Date()).toISOString()} ${path ? `${path}: ` : ""}${message}
 `);
   } catch {
   }
@@ -382,13 +431,15 @@ function launch({ command, args, env }, timeoutMs = 5e3) {
   return new Promise((resolve3, reject) => {
     const child = spawn(command, args, {
       env: { ...process.env, ...env },
+      // Windows以外では、フックの終了に巻き込まれてアプリが閉じるのを防ぐ
+      detached: process.platform !== "win32",
       shell: false,
       stdio: "ignore",
       windowsHide: true
     });
     const timer = setTimeout(() => {
-      child.kill();
-      reject(new Error(`\u6642\u9593\u5185\u306B\u958B\u3051\u307E\u305B\u3093\u3067\u3057\u305F: ${command}`));
+      child.unref();
+      resolve3();
     }, timeoutMs);
     child.on("error", (error) => {
       clearTimeout(timer);

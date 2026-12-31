@@ -103,7 +103,7 @@ OSの既定のアプリで開く。パスはシェルの文字列に埋め込ま
 
 ## 技術
 
-- TypeScript、Node.js 22以上。実行時の依存は原則なし
+- TypeScript、Node.js 22.20以上。実行時の依存は原則なし
 - テストは `node:test`。開く処理と時計は差し替えられるようにする
 - GitHub ActionsでWindows、macOS、Linuxのテストを回す。実機確認はWindowsのみとREADMEに書く
 - npmのパッケージ名は `hiraku-cli`、コマンド名は `hiraku` (`hiraku` は別のパッケージが使用中)

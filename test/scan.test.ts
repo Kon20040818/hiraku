@@ -82,3 +82,35 @@ test("パターンに合うフォルダは無視する", async (t) => {
   put(join(dir, "d/dist/folder.html/x.txt"), "x", 2000);
   assert.deepEqual((await scan(config, prev)).changed, []);
 });
+
+test("除外は . で始まるフォルダの中でも効く", (t) => {
+  const { dir } = setup(t);
+  const base = dir.replaceAll("\\", "/");
+  const keep = put(join(dir, ".wt/x/dist/K.html"), "k", 1000);
+  put(join(dir, ".wt/x/dist/index.html"), "i", 1000);
+  const find = (exclude: string) =>
+    findFiles({ rules: [{ pattern: `${base}/.wt/*/dist/*.html`, exclude: [exclude] }] });
+  assert.deepEqual(find("**/index.html"), [keep]);
+  assert.deepEqual(find(`${base}/**/index.html`), [keep]);
+});
+
+test("除外にフォルダを書くと中身も除き、登録場所より上のフォルダ名には反応しない", (t) => {
+  const { dir, a, b, pattern } = setup(t);
+  const find = (exclude: string) => findFiles({ rules: [{ pattern, exclude: [exclude, "**/index.html"] }] });
+  assert.deepEqual(find("**/game a"), [b]);
+  assert.deepEqual(find("**/hiraku-test-*").sort(), [a, b].sort());
+  assert.ok(dir);
+});
+
+for (const name of ["work [v2]", "a{b,c}", "a+(b)"]) {
+  test(`実在するフォルダ名の記号は、そのままの文字として扱う: ${name}`, (t) => {
+    const dir = tempDir(t);
+    const base = `${dir.replaceAll("\\", "/")}/${name}`;
+    const page = put(join(dir, name, "dist/[id].html"), "1", 1000);
+    const other = put(join(dir, name, "dist/B.html"), "1", 1000);
+    const find = (pattern: string, exclude: string[] = []) => findFiles({ rules: [{ pattern, exclude }] }).sort();
+    assert.deepEqual(find(`${base}/dist/*.html`), [page, other].sort());
+    assert.deepEqual(find(`${base}/dist/[id].html`), [page]);
+    assert.deepEqual(find(`${base}/dist/*.html`, [`${base}/dist/B*`]), [page]);
+  });
+}

@@ -11,7 +11,7 @@ responding, hiraku checks your registered build outputs and opens the one that c
 
 ## Install
 
-Requires Node.js 22 or later. hiraku is not on npm yet, so use a local copy of this repository.
+Requires Node.js 22.20 or later. hiraku is not on npm yet, so use a local copy of this repository.
 
 ```sh
 npm install

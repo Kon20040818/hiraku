@@ -6,7 +6,7 @@
   "license": "MIT",
   "author": "Kon20040818",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.20"
   },
   "bin": {
     "hiraku": "plugin/dist/hiraku.mjs"

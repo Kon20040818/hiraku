@@ -17,17 +17,20 @@ export function launchFor(path: string, platform: NodeJS.Platform): Launch {
   return { command: platform === "darwin" ? "open" : "xdg-open", args: [path] };
 }
 
+/** 開いたアプリが終わるまで戻らない環境もあるので、timeoutMs を過ぎたら開けたとみなす */
 export function launch({ command, args, env }: Launch, timeoutMs = 5000): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       env: { ...process.env, ...env },
+      // Windows以外では、フックの終了に巻き込まれてアプリが閉じるのを防ぐ
+      detached: process.platform !== "win32",
       shell: false,
       stdio: "ignore",
       windowsHide: true,
     });
     const timer = setTimeout(() => {
-      child.kill();
-      reject(new Error(`時間内に開けませんでした: ${command}`));
+      child.unref();
+      resolve();
     }, timeoutMs);
     child.on("error", (error) => {
       clearTimeout(timer);
