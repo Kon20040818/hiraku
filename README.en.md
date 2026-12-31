@@ -14,7 +14,7 @@ responding, hiraku checks your registered build outputs and opens the one that c
 Requires Node.js 22.20 or later.
 
 ```sh
-npm install -g github:Kon20040818/hiraku
+npm install -g https://github.com/Kon20040818/hiraku/archive/refs/heads/main.tar.gz
 claude plugin marketplace add Kon20040818/hiraku
 claude plugin install hiraku@hiraku
 ```

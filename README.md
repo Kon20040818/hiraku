@@ -18,7 +18,7 @@ Claude: 直しました。
 Node.js 22.20以上が必要です。
 
 ```sh
-npm install -g github:Kon20040818/hiraku
+npm install -g https://github.com/Kon20040818/hiraku/archive/refs/heads/main.tar.gz
 claude plugin marketplace add Kon20040818/hiraku
 claude plugin install hiraku@hiraku
 ```
